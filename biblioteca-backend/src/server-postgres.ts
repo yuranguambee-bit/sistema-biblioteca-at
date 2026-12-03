@@ -1393,20 +1393,26 @@ app.put('/api/emprestimos/:id/devolver', verificarToken, verificarPermissao('emp
         await criarNotificacao('✅ Devolução Confirmada', `Devolveste a obra "${obraTitulo}".`, 'DEVOLUCAO', '/meu-historico', clienteId);
         
         const reserva = await pool.query(`
-            SELECT C.nome as "ClienteNome", C.email as "ClienteEmail", C.id as "ClienteId"
+            SELECT R.id as "ReservaId", C.nome as "ClienteNome", C.email as "ClienteEmail", C.id as "ClienteId"
             FROM Reservas R
             INNER JOIN Clientes C ON R.clienteid = C.id
             WHERE R.obraid = $1 AND R.status = 'PENDENTE' AND R.tipo = 'FILA_ESPERA'
             ORDER BY R.datareserva ASC LIMIT 1
         `, [obraId]);
 
-        if (reserva.rows.length > 0 && reserva.rows[0].ClienteEmail) {
+        if (reserva.rows.length > 0) {
             const r = reserva.rows[0];
-            await enviarEmailReservaDisponivel({
-                clienteNome: r.ClienteNome,
-                clienteEmail: r.ClienteEmail,
-                obraTitulo: obraTitulo
-            });
+            
+            // A CORREÇÃO ESTÁ AQUI: Promove a reserva de FILA_ESPERA para LEVANTAMENTO
+            await pool.query("UPDATE Reservas SET tipo = 'LEVANTAMENTO' WHERE id = $1", [r.ReservaId]);
+
+            if (r.ClienteEmail) {
+                await enviarEmailReservaDisponivel({
+                    clienteNome: r.ClienteNome,
+                    clienteEmail: r.ClienteEmail,
+                    obraTitulo: obraTitulo
+                });
+            }
             await criarNotificacao('🎉 Reserva Disponível', `A obra "${obraTitulo}" está disponível para ${r.ClienteNome}.`, 'RESERVA', '/reservas', null);
             await criarNotificacao('🎉 O Teu Livro Está Disponível', `A obra "${obraTitulo}" que reservaste está disponível. Passa na biblioteca!`, 'RESERVA', '/meu-historico', r.ClienteId);
         }
